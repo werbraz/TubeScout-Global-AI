@@ -1,0 +1,547 @@
+import React, { useState, useEffect } from 'react';
+import { Play, TrendingUp, Music, Gamepad2, Newspaper, Clapperboard, GraduationCap, AlertCircle, Loader2, Sparkles, Eye, Target, Briefcase, Key, Settings, ExternalLink, Search, Globe, X, Youtube, UserPlus, Info } from 'lucide-react';
+
+// ⚠️ สำคัญ: ใส่ API Key ของ Gemini ตรงนี้
+const geminiApiKey = "";
+
+const COUNTRIES = [
+  { code: 'TH', name: 'ไทย' },
+  { code: 'US', name: 'สหรัฐอเมริกา' },
+  { code: 'JP', name: 'ญี่ปุ่น' },
+  { code: 'KR', name: 'เกาหลีใต้' },
+  { code: 'GB', name: 'สหราชอาณาจักร' },
+  { code: 'SG', name: 'สิงคโปร์' },
+];
+
+const CATEGORIES = [
+  { id: 'all', name: 'มาแรง (รวม)', icon: TrendingUp, ytId: '' },
+  { id: 'music', name: 'เพลง', icon: Music, ytId: '10' },
+  { id: 'gaming', name: 'เกมมิ่ง', icon: Gamepad2, ytId: '20' },
+  { id: 'news', name: 'ข่าว', icon: Newspaper, ytId: '25' },
+  { id: 'entertainment', name: 'บันเทิง', icon: Clapperboard, ytId: '24' },
+  { id: 'education', name: 'การศึกษา', icon: GraduationCap, ytId: '27' },
+];
+
+const formatViews = (views) => {
+  if (!views) return 'N/A';
+  const num = parseInt(views, 10);
+  if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+  if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+  return num.toString();
+};
+
+export default function App() {
+  const [ytApiKey, setYtApiKey] = useState(() => localStorage.getItem('yt_api_key') || '');
+  const [isKeyModalOpen, setIsKeyModalOpen] = useState(!localStorage.getItem('yt_api_key'));
+  const [tempKey, setTempKey] = useState('');
+
+  const [selectedCountry, setSelectedCountry] = useState(COUNTRIES[0]);
+  const [activeCategory, setActiveCategory] = useState(CATEGORIES[0]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeSearch, setActiveSearch] = useState('');
+
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadingStep, setLoadingStep] = useState('');
+  const [error, setError] = useState(null);
+  const [trendData, setTrendData] = useState({ summary: '', videos: [] });
+
+  const [selectedVideo, setSelectedVideo] = useState(null);
+
+  const saveApiKey = () => {
+    if (tempKey.trim()) {
+      localStorage.setItem('yt_api_key', tempKey.trim());
+      setYtApiKey(tempKey.trim());
+      setIsKeyModalOpen(false);
+    }
+  };
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    if (searchQuery.trim()) {
+      setActiveSearch(searchQuery.trim());
+      setActiveCategory(null);
+    }
+  };
+
+  const handleClearSearch = () => {
+    setSearchQuery('');
+    setActiveSearch('');
+    setActiveCategory(CATEGORIES[0]);
+  };
+
+  const handleCategoryClick = (cat) => {
+    setActiveCategory(cat);
+    setSearchQuery('');
+    setActiveSearch('');
+  };
+
+  const openExternalLink = (url) => {
+    try {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (e) {
+      console.warn("Popup blocked, trying alternate method.");
+      try {
+        window.top.location.href = url;
+      } catch(e2) {
+        prompt("กรุณาคัดลอกลิงก์นี้ไปเปิดด้วยตัวเองครับ:", url);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!ytApiKey || isKeyModalOpen) return;
+
+    let isMounted = true;
+
+    async function fetchData() {
+      setIsLoading(true);
+      setError(null);
+      
+      try {
+        let ytData;
+
+        if (activeSearch) {
+          setLoadingStep(`กำลังค้นหา "${activeSearch}" ที่มียอดวิวสูงสุดใน ${selectedCountry.name}...`);
+          const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(activeSearch)}&type=video&order=viewCount&regionCode=${selectedCountry.code}&maxResults=6&key=${ytApiKey}`;
+          
+          const searchRes = await fetch(searchUrl);
+          const searchJson = await searchRes.json();
+
+          if (!searchRes.ok) throw new Error(searchJson.error?.message || "YouTube Search API Error");
+          if (!searchJson.items || searchJson.items.length === 0) throw new Error(`ไม่พบวิดีโอที่เกี่ยวกับ "${activeSearch}"`);
+
+          const videoIds = searchJson.items.map(item => item.id.videoId).join(',');
+          
+          const statsUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${videoIds}&key=${ytApiKey}`;
+          const statsRes = await fetch(statsUrl);
+          ytData = await statsRes.json();
+
+        } else {
+          setLoadingStep(`กำลังดึงเทรนด์ ${activeCategory?.name || ''} ใน ${selectedCountry.name}...`);
+          let ytUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&chart=mostPopular&regionCode=${selectedCountry.code}&maxResults=6&key=${ytApiKey}`;
+          if (activeCategory?.ytId) {
+            ytUrl += `&videoCategoryId=${activeCategory.ytId}`;
+          }
+
+          const ytRes = await fetch(ytUrl);
+          ytData = await ytRes.json();
+
+          if (!ytRes.ok) throw new Error(ytData.error?.message || "YouTube API Error");
+          if (!ytData.items || ytData.items.length === 0) throw new Error("ไม่พบข้อมูลวิดีโอมาแรงในหมวดหมู่นี้");
+        }
+
+        const rawVideosForAI = ytData.items.map(item => ({
+          videoId: item.id,
+          title: item.snippet.title,
+          channel: item.snippet.channelTitle,
+          channelId: item.snippet.channelId, 
+          views: item.statistics?.viewCount || '0'
+        }));
+
+        setLoadingStep('AI กำลังวิเคราะห์ข้อมูลและหาโอกาสทาง Marketing...');
+        const topicContext = activeSearch ? `คำค้นหาเจาะจง: "${activeSearch}"` : `หมวดหมู่ทั่วไป: "${activeCategory?.name}"`;
+        const aiPrompt = `นี่คือข้อมูลวิดีโอ YouTube ที่มียอดวิวสูง/เป็นกระแส สำหรับ ${topicContext} ในประเทศ ${selectedCountry.name} ณ ปัจจุบัน:
+${JSON.stringify(rawVideosForAI)}
+
+ในฐานะผู้เชี่ยวชาญด้านการตลาดดิจิทัล โปรดวิเคราะห์ข้อมูลนี้และตอบกลับในรูปแบบ JSON โดยประเมิน:
+1. ภาพรวมการตลาด (summary) อธิบายกระแสของเนื้อหานี้ในประเทศ ${selectedCountry.name}
+2. วิเคราะห์แต่ละวิดีโอ (insights) โดยใช้ videoId อ้างอิง`;
+
+        const aiPayload = {
+          contents: [{ parts: [{ text: aiPrompt }] }],
+          systemInstruction: {
+            parts: [{ text: "You are an expert digital marketer analyzing real YouTube data to output marketing insights in JSON format. Always answer in Thai language." }]
+          },
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                summary: { type: "STRING", description: "สรุปภาพรวมเนื้อหาและคำแนะนำสำหรับแบรนด์" },
+                insights: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      videoId: { type: "STRING" },
+                      aiInsight: { type: "STRING", description: "วิเคราะห์จุดแข็งของคลิปนี้" },
+                      targetAudience: { type: "STRING", description: "กลุ่มเป้าหมาย" },
+                      leadPotential: { type: "STRING", description: "โอกาสการลงสปอนเซอร์ (แบรนด์แนวไหนที่ควรเข้า)" }
+                    },
+                    required: ["videoId", "aiInsight", "targetAudience", "leadPotential"]
+                  }
+                }
+              },
+              required: ["summary", "insights"]
+            }
+          }
+        };
+
+        const aiResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${geminiApiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(aiPayload)
+        });
+
+        if (!aiResponse.ok) throw new Error("Gemini API Error - ไม่สามารถวิเคราะห์ข้อมูลได้");
+
+        const aiData = await aiResponse.json();
+        const aiText = aiData.candidates?.[0]?.content?.parts?.[0]?.text;
+        const aiParsed = JSON.parse(aiText);
+
+        const mergedVideos = ytData.items.map(item => {
+          const insight = aiParsed.insights.find(i => i.videoId === item.id) || {
+            aiInsight: 'น่าสนใจ แต่อาจต้องดูข้อมูลเพิ่มเติม', targetAudience: 'ผู้ใช้ทั่วไป', leadPotential: 'รอการวิเคราะห์'
+          };
+          
+          const thumbnails = item.snippet.thumbnails;
+          const bestThumbnail = thumbnails.maxres?.url || thumbnails.high?.url || thumbnails.medium?.url;
+
+          return {
+            id: item.id,
+            title: item.snippet.title,
+            channel: item.snippet.channelTitle,
+            channelId: item.snippet.channelId,
+            channelUrl: `https://www.youtube.com/channel/${item.snippet.channelId}`,
+            views: formatViews(item.statistics?.viewCount),
+            thumbnail: bestThumbnail,
+            url: `https://www.youtube.com/watch?v=${item.id}`,
+            ...insight
+          };
+        });
+
+        if (isMounted) {
+          setTrendData({
+            summary: aiParsed.summary,
+            videos: mergedVideos
+          });
+        }
+
+      } catch (err) {
+        if (isMounted) {
+          console.error("Error:", err);
+          setError(err.message || "เกิดข้อผิดพลาดในการโหลดข้อมูล");
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    fetchData();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeCategory, activeSearch, selectedCountry, ytApiKey, isKeyModalOpen]);
+
+  return (
+    <div className="min-h-screen bg-[#0a0a0a] text-white font-sans selection:bg-red-500 selection:text-white pb-12 relative">
+      
+      {/* Video Actions Modal */}
+      {selectedVideo && (
+        <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-[#141414] w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl border border-[#333] flex flex-col mb-4 sm:mb-0 transform transition-transform animate-in slide-in-from-bottom-8 sm:slide-in-from-bottom-0 sm:zoom-in-95">
+            <div className="flex justify-between p-4 border-b border-[#222]">
+              <h3 className="font-bold text-white flex items-center gap-2">
+                <Info className="w-5 h-5 text-red-500" />
+                ตัวเลือกการรับชม
+              </h3>
+              <button onClick={() => setSelectedVideo(null)} className="p-1 bg-[#222] hover:bg-[#333] rounded-full">
+                <X className="w-5 h-5 text-gray-400" />
+              </button>
+            </div>
+            
+            <div className="p-6 space-y-6">
+              <div className="flex gap-4">
+                <img src={selectedVideo.thumbnail} alt="Thumbnail" className="w-24 h-24 object-cover rounded-lg border border-[#333] shrink-0" />
+                <div>
+                  <p className="text-white font-medium line-clamp-2">{selectedVideo.title}</p>
+                  <p className="text-gray-400 text-sm mt-1">{selectedVideo.channel}</p>
+                  <p className="text-gray-500 text-xs mt-1">{selectedVideo.views} views</p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <button 
+                  onClick={() => openExternalLink(selectedVideo.url)}
+                  className="w-full bg-red-600 hover:bg-red-700 text-white font-medium py-3 rounded-xl flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Youtube className="w-5 h-5" /> ดูวิดีโอบน YouTube
+                </button>
+
+                <button 
+                  onClick={() => openExternalLink(selectedVideo.channelUrl)}
+                  className="w-full bg-[#222] hover:bg-[#333] text-white font-medium py-3 rounded-xl flex items-center justify-center gap-2 transition-colors"
+                >
+                  <UserPlus className="w-5 h-5" /> ไปหน้าโปรไฟล์ช่อง
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Settings Modal */}
+      {isKeyModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="bg-[#141414] border border-[#333] p-6 md:p-8 rounded-2xl max-w-md w-full shadow-2xl">
+            <div className="flex items-center gap-3 mb-6">
+              <div className="bg-red-600 p-2 rounded-xl">
+                <Key className="w-6 h-6 text-white" />
+              </div>
+              <h2 className="text-xl font-bold">ตั้งค่า YouTube API</h2>
+            </div>
+            <p className="text-gray-400 text-sm mb-6">กรุณาใส่ <strong>YouTube Data API v3 Key</strong> ของคุณเพื่อใช้งานระบบค้นหาและดึงเทรนด์จริง</p>
+            <div className="space-y-4">
+              <input 
+                type="password" 
+                value={tempKey}
+                onChange={(e) => setTempKey(e.target.value)}
+                placeholder="AIzaSy..." 
+                className="w-full bg-[#0a0a0a] border border-[#333] text-white px-4 py-3 rounded-xl focus:outline-none focus:border-red-500"
+              />
+              <div className="flex gap-3 pt-2">
+                {ytApiKey && (
+                  <button onClick={() => setIsKeyModalOpen(false)} className="flex-1 px-4 py-3 rounded-xl font-medium text-gray-400 hover:bg-[#222]">ยกเลิก</button>
+                )}
+                <button onClick={saveApiKey} disabled={!tempKey.trim()} className="flex-1 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white px-4 py-3 rounded-xl font-medium shadow-lg shadow-red-900/20">บันทึกและเริ่มใช้งาน</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Header & Tools */}
+      <header className="sticky top-0 z-50 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-[#222] px-4 py-4 md:px-8">
+        <div className="max-w-7xl mx-auto space-y-4">
+          
+          <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3 w-full md:w-auto">
+              <div className="bg-gradient-to-br from-red-600 to-red-800 p-2 rounded-xl shadow-lg flex-shrink-0">
+                <Play className="w-6 h-6 text-white fill-white" />
+              </div>
+              <div>
+                <h1 className="text-xl md:text-2xl font-bold tracking-tight leading-none">TubeScout Global</h1>
+                <p className="text-xs text-blue-400 font-medium flex items-center gap-1 mt-1">
+                  <Globe className="w-3 h-3" /> Worldwide Analytics
+                </p>
+              </div>
+            </div>
+            
+            <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+              <form onSubmit={handleSearchSubmit} className="relative flex w-full sm:w-72 shadow-sm">
+                <input 
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="ค้นหาเรื่องที่คุณสนใจ..."
+                  className="w-full bg-[#141414] border border-[#333] border-r-0 text-sm text-white px-4 py-2.5 rounded-l-full focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 transition-colors"
+                />
+                {searchQuery && (
+                  <button type="button" onClick={handleClearSearch} className="absolute right-14 top-2.5 p-1 bg-[#141414]">
+                    <X className="w-4 h-4 text-gray-500 hover:text-white" />
+                  </button>
+                )}
+                <button 
+                  type="submit" 
+                  className="bg-red-600 hover:bg-red-700 text-white px-4 py-2.5 rounded-r-full border border-red-600 transition-colors flex items-center justify-center shrink-0"
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+              </form>
+
+              <div className="relative w-full sm:w-auto">
+                <select 
+                  value={selectedCountry.code}
+                  onChange={(e) => setSelectedCountry(COUNTRIES.find(c => c.code === e.target.value))}
+                  className="w-full sm:w-auto appearance-none bg-[#141414] border border-[#333] text-sm text-white px-4 py-2.5 pr-10 rounded-full focus:outline-none focus:border-blue-500 transition-colors cursor-pointer"
+                >
+                  {COUNTRIES.map(c => (
+                    <option key={c.code} value={c.code}>{c.name}</option>
+                  ))}
+                </select>
+                <Globe className="absolute right-3.5 top-2.5 w-4 h-4 text-gray-500 pointer-events-none" />
+              </div>
+
+              <button onClick={() => { setTempKey(ytApiKey); setIsKeyModalOpen(true); }} className="hidden sm:block p-2.5 text-gray-400 hover:text-white bg-[#141414] rounded-full border border-[#333]">
+                <Settings className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+          
+          <div className="flex overflow-x-auto hide-scrollbar gap-2 pb-1 pt-2 border-t border-[#222] sm:border-none sm:pt-0">
+            {CATEGORIES.map((cat) => {
+              const Icon = cat.icon;
+              const isActive = activeCategory?.id === cat.id && !activeSearch; 
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => handleCategoryClick(cat)}
+                  disabled={isLoading}
+                  className={`flex items-center gap-2 px-4 py-1.5 rounded-full whitespace-nowrap transition-all duration-300 text-sm font-medium border disabled:opacity-50
+                    ${isActive 
+                      ? 'bg-white text-black border-white shadow-[0_0_10px_rgba(255,255,255,0.2)]' 
+                      : 'bg-[#141414] text-gray-400 border-[#333] hover:bg-[#222] hover:text-white'}`}
+                >
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-black' : 'text-gray-400'}`} />
+                  {cat.name}
+                </button>
+              );
+            })}
+          </div>
+
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 md:px-8 py-8">
+        
+        <div className="mb-6 flex flex-wrap items-center gap-2 text-gray-400 text-sm">
+          <Globe className="w-4 h-4 text-blue-400" />
+          <span>ประเทศ: <strong className="text-white">{selectedCountry.name}</strong></span>
+          <span className="mx-1">•</span>
+          {activeSearch ? (
+             <span>ค้นหา: <strong className="text-white">"{activeSearch}"</strong> (เรียงตามยอดวิวสูงสุด)</span>
+          ) : (
+             <span>หมวดหมู่: <strong className="text-white">{activeCategory?.name}</strong></span>
+          )}
+        </div>
+
+        {isLoading && (
+          <div className="flex flex-col items-center justify-center py-32 space-y-6">
+            <div className="relative">
+              <div className="absolute inset-0 bg-red-500 rounded-full blur-xl opacity-20 animate-pulse"></div>
+              <div className="bg-[#1a1a1a] p-4 rounded-2xl border border-[#333] relative z-10">
+                <Loader2 className="w-10 h-10 text-red-500 animate-spin" />
+              </div>
+            </div>
+            <div className="text-center">
+              <p className="text-white font-medium text-lg">{loadingStep}</p>
+            </div>
+          </div>
+        )}
+
+        {!isLoading && error && (
+          <div className="bg-red-500/10 border border-red-500/20 rounded-2xl p-6 text-center max-w-lg mx-auto mt-12">
+            <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
+            <h3 className="text-lg font-semibold text-red-400 mb-2">ข้อผิดพลาด</h3>
+            <p className="text-gray-300 text-sm mb-6">{error}</p>
+            <button 
+              onClick={() => activeSearch ? handleSearchSubmit({preventDefault:()=>({})} ) : setActiveCategory({...activeCategory})} 
+              className="bg-red-600 hover:bg-red-700 text-white px-6 py-2 rounded-full text-sm font-medium transition-colors"
+            >
+              ลองใหม่อีกครั้ง
+            </button>
+          </div>
+        )}
+
+        {!isLoading && !error && trendData.videos.length > 0 && (
+          <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
+            
+            {/* AI Summary */}
+            <div className="bg-gradient-to-r from-[#141414] to-[#1a1a1a] border border-[#333] rounded-2xl p-6 md:p-8 relative overflow-hidden shadow-xl">
+              <div className="absolute top-0 right-0 p-8 opacity-5">
+                <Briefcase className="w-48 h-48" />
+              </div>
+              <div className="relative z-10 flex flex-col md:flex-row gap-6 items-start">
+                <div className="bg-blue-500/10 p-3 rounded-xl border border-blue-500/20 shrink-0 shadow-inner">
+                  <Sparkles className="w-8 h-8 text-blue-400" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-white mb-2">
+                    {activeSearch ? `บทวิเคราะห์ตลาดเรื่อง "${activeSearch}"` : `บทวิเคราะห์เทรนด์หมวด ${activeCategory?.name}`}
+                  </h2>
+                  <p className="text-gray-300 text-base md:text-lg leading-relaxed">
+                    {trendData.summary}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Video Cards */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {trendData.videos.map((video, index) => (
+                <div key={video.id} className="bg-[#141414] border border-[#2a2a2a] rounded-2xl p-4 md:p-5 hover:border-[#444] transition-all group flex flex-col sm:flex-row gap-5 shadow-lg relative overflow-hidden">
+                  
+                  <div 
+                    onClick={() => setSelectedVideo(video)}
+                    className="relative w-full sm:w-48 aspect-video sm:aspect-square sm:h-auto rounded-xl overflow-hidden shrink-0 bg-[#222] cursor-pointer"
+                  >
+                    <img 
+                      src={video.thumbnail} 
+                      alt={video.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                      loading="lazy"
+                    />
+                    <div className="absolute inset-0 bg-black/30 group-hover:bg-black/50 transition-colors flex items-center justify-center">
+                      <ExternalLink className="w-8 h-8 text-white fill-white/80 group-hover:scale-110 transition-transform" />
+                    </div>
+                    <div className="absolute top-2 left-2 bg-red-600 text-white text-xs font-bold px-2.5 py-1 flex items-center justify-center rounded shadow-lg">
+                      อันดับ {index + 1}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col flex-1 min-w-0">
+                    <button 
+                      onClick={() => setSelectedVideo(video)}
+                      className="group/link text-left block mb-2"
+                    >
+                      <h3 className="text-white font-bold text-base md:text-lg line-clamp-2 leading-tight group-hover/link:text-red-400 transition-colors">
+                        {video.title}
+                      </h3>
+                    </button>
+                    
+                    <div className="flex items-center gap-2 mb-3">
+                      <button 
+                        onClick={() => openExternalLink(video.channelUrl)}
+                        className="text-gray-300 font-medium text-sm truncate hover:text-white hover:underline decoration-gray-500 underline-offset-2 transition-colors flex items-center gap-1"
+                      >
+                        {video.channel}
+                      </button>
+                      <span className="text-gray-600">•</span>
+                      <span className="flex items-center gap-1 text-gray-400 text-xs shrink-0 font-medium bg-white/5 px-2 py-0.5 rounded-full">
+                        <Eye className="w-3 h-3" /> {video.views}
+                      </span>
+                    </div>
+
+                    <div className="mb-4 inline-flex items-start gap-1.5 text-blue-300 text-xs bg-blue-500/10 px-2 py-1.5 rounded-lg border border-blue-500/20 w-fit">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span className="leading-snug">{video.aiInsight}</span>
+                    </div>
+
+                    <div className="space-y-3 mt-auto bg-[#0a0a0a] p-3.5 rounded-xl border border-[#222]">
+                      <div className="flex items-start gap-2.5">
+                        <Target className="w-4 h-4 text-orange-400 mt-0.5 shrink-0" />
+                        <div>
+                          <p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold mb-0.5">กลุ่มเป้าหมาย (Target)</p>
+                          <p className="text-sm text-gray-200 leading-snug">{video.targetAudience}</p>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-start gap-2.5">
+                        <Briefcase className="w-4 h-4 text-green-400 mt-0.5 shrink-0" />
+                        <div>
+                          <p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold mb-0.5">โอกาสทางการตลาด (Lead)</p>
+                          <p className="text-sm text-gray-200 leading-snug">{video.leadPotential}</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                </div>
+              ))}
+            </div>
+            
+          </div>
+        )}
+      </main>
+
+      <style dangerouslySetInnerHTML={{__html: `
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+      `}} />
+    </div>
+  );
+}

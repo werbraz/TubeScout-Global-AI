@@ -1,0 +1,70 @@
+// ============================================
+// Prisma Schema — TubeScout Global AI
+// ============================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---- ENUMS ----
+
+enum Plan {
+  FREE
+  PRO
+}
+
+// ---- MODELS ----
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  username     String     @unique
+  passwordHash String
+  plan         Plan       @default(FREE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  apiKey      UserApiKey?
+  savedVideos SavedVideo[]
+
+  @@map("users")
+}
+
+model UserApiKey {
+  id             String  @id @default(cuid())
+  userId         String  @unique
+  youtubeApiKey  String?
+  openRouterKey  String?
+  preferredModel String  @default("google/gemini-2.5-flash")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_api_keys")
+}
+
+model SavedVideo {
+  id            String   @id @default(cuid())
+  userId        String
+  videoId       String
+  title         String
+  channel       String
+  channelUrl    String
+  thumbnail     String
+  views         String
+  country       String
+  category      String?
+  aiInsight     String?
+  targetAudience String?
+  leadPotential String?
+  savedAt       DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+  @@map("saved_videos")
+}

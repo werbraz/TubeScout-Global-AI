@@ -1,0 +1,77 @@
+/* Common styles for all Modals */
+.modal-header {
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--border-bright);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-header h3 {
+  font-size: 18px;
+  color: var(--text-primary);
+  margin: 0;
+}
+.btn-close {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  transition: color 0.2s;
+}
+.btn-close:hover { color: white; }
+
+.modal-body {
+  padding: 24px;
+}
+
+/* VideoAction specific */
+.va-header {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.va-thumb {
+  width: 120px;
+  height: 68px;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-bright);
+}
+.va-info h4 {
+  font-size: 15px;
+  line-height: 1.4;
+  margin-bottom: 4px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.va-channel {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.va-insight {
+  background: rgba(10,132,255,0.1);
+  border: 1px solid rgba(10,132,255,0.2);
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  margin-bottom: 24px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.va-icon-spark {
+  color: var(--accent-blue);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.va-insight p {
+  font-size: 13px;
+  color: #a4d4ff;
+  line-height: 1.5;
+  margin: 0;
+}
+.va-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
